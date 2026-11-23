@@ -1,6 +1,6 @@
 # arduino-blink-demo
 
-Arduino UNO 实验代码仓库。目前包含 **DHT11 温湿度与酷热指数** 示例；`blink` 示例可在此基础上补充。
+Arduino UNO 实验代码仓库。目前包含 **DHT11 温湿度与酷热指数** 示例，并用板载 LED **按温度改变闪烁频率**（温度越高闪得越快）。
 
 ## 目录结构
 
@@ -28,6 +28,23 @@ Arduino UNO 实验代码仓库。目前包含 **DHT11 温湿度与酷热指数**
 
 D2 与 5V 之间接 10 kΩ 上拉电阻。
 
+LED 默认用 UNO 板载的 D13（`LED_BUILTIN`），无需额外接线；若要外接 LED，把代码里的 `#define LED_PIN LED_BUILTIN` 换成 `#define LED_PIN 8`，LED 正极经 220 Ω 接 D8、负极接 GND。
+
+### 温度 → 闪烁频率
+
+温度读数每 2 秒更新一次，闪烁间隔按摄氏度线性映射，温度越高间隔越短：
+
+| 温度 | 翻转间隔 | 闪烁频率 |
+| --- | --- | --- |
+| ≤ 20 °C | 1000 ms | 约 0.5 Hz |
+| 25 °C | 700 ms | 约 0.71 Hz |
+| 30 °C | 400 ms | 约 1.25 Hz |
+| 35 °C 及以上 | 100 ms | 约 5 Hz |
+
+- 超出 20–35 °C 区间时按端点值处理（`constrain`），不会出现熄灯或狂闪。
+- 闪烁用 `millis()` 计时，与 2 秒一次的传感器读取互不阻塞，读数失败时保持上一次的节拍。
+- 想改灵敏度和速度，调 `TEMP_COLD` / `TEMP_HOT` 与 `BLINK_SLOW` / `BLINK_FAST` 四个常量即可。
+
 ### 依赖库
 
 - [DHT sensor library](https://github.com/adafruit/DHT-sensor-library)
@@ -47,12 +64,16 @@ Arduino IDE → 工具 → 管理库，搜索并安装以上两个库。
 
 ```
 Group:24301070+24301073Humidity: 10.00%  Temperature: 26.10°C 78.98°F  Heat index: 25.03°C 77.05°F
+LED: interval 580 ms  ~0.86 Hz
 ```
+
+第二行是当前闪烁参数，单独输出，实验要求的 `Group:...` 格式保持不变。
 
 格式：
 
 ```
 Group:<组号>Humidity: <h>%  Temperature: <t>°C <f>°F  Heat index: <hic>°C <hif>°F
+LED: interval <ms> ms  ~<freq> Hz
 ```
 
 - `h`：相对湿度（%）
@@ -65,8 +86,8 @@ Group:<组号>Humidity: <h>%  Temperature: <t>°C <f>°F  Heat index: <hic>°C <
 
 ### 说明
 
-- 读数失败时输出 `Failed to read from DHT sensor!` 并跳过本次循环。
-- 原始示例来自 ladyada（public domain），本仓库增加了组号与热指数输出。
+- 读数失败时输出 `Failed to read from DHT sensor!`，本次不更新温度与闪烁频率，但 LED 继续按上次节拍闪。
+- 原始示例来自 ladyada（public domain），本仓库增加了组号、热指数输出与温度控制闪烁。
 
 ## 许可
 
