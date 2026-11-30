@@ -7,7 +7,7 @@ Arduino UNO 实验代码仓库。包含 **DHT11 温湿度与酷热指数** 示�
 ```
 .
 ├── BreathingLED/
-│   └── BreathingLED.ino       # 呼吸灯：PWM 余弦渐变（本页第 2 节）
+│   └── BreathingLED.ino       # 呼吸灯：PWM 余弦渐变（见下方同名小节）
 ├── Combined/
 │   └── Combined.ino           # 合并版：DHT11 + RTC + TM1637 数码管 + 温度控制闪烁
 ├── DHTtester/
