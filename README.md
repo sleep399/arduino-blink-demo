@@ -1,15 +1,24 @@
 # arduino-blink-demo
 
-Arduino UNO 实验代码仓库。目前包含 **DHT11 温湿度与酷热指数** 示例，并用板载 LED **按温度改变闪烁频率**（温度越高闪得越快）。
+Arduino UNO 实验代码仓库。包含 **DHT11 温湿度与酷热指数** 示例（用板载 LED **按温度改变闪烁频率**，温度越高闪得越快），以及 **PWM 呼吸灯** 示例和配套的 **LED 引脚扫描自检工具**。
 
 ## 目录结构
 
 ```
 .
+├── BreathingLED/
+│   └── BreathingLED.ino       # 呼吸灯：PWM 余弦渐变（本页第 2 节）
+├── Combined/
+│   └── Combined.ino           # 合并版：DHT11 + RTC + TM1637 数码管 + 温度控制闪烁
 ├── DHTtester/
-│   └── DHTtester.ino      # 温湿度 + 酷热指数 sketch（Arduino IDE 可直接打开）
+│   └── DHTtester.ino          # 温湿度 + 酷热指数 sketch（Arduino IDE 可直接打开）
+├── LedTest/
+│   └── LedTest.ino            # LED 引脚扫描 / 硬件自检（灯不亮时先跑它）
+├── docs/
+│   └── breathing-led-troubleshooting.md   # 呼吸灯不亮的排查顺序
 ├── images/
-│   └── serial-monitor.png # 串口监视器实测截图
+│   ├── serial-monitor.png     # 串口监视器实测截图
+│   └── led-polarity-and-test.png          # LED 极性 + 最小验证电路
 ├── .gitignore
 └── README.md
 ```
@@ -88,6 +97,72 @@ LED: interval <ms> ms  ~<freq> Hz
 
 - 读数失败时输出 `Failed to read from DHT sensor!`，本次不更新温度与闪烁频率，但 LED 继续按上次节拍闪。
 - 原始示例来自 ladyada（public domain），本仓库增加了组号、热指数输出与温度控制闪烁。
+
+## BreathingLED：呼吸灯（PWM 渐变）
+
+用 `analogWrite()` 输出不同占空比的方波，让 LED 的亮度沿 **余弦曲线** 走 0 → 255 → 0，
+两端变化慢、中间快，看起来就像在「呼吸」，比线性的匀速变化自然得多。
+
+### 硬件接线
+
+| Arduino UNO | 元件 |
+| --- | --- |
+| D9（PWM） | LED 长脚（正极） |
+| — | LED 短脚（负极）→ 220 Ω ~ 1 kΩ 电阻 |
+| GND | 电阻另一端 |
+
+LED 两脚要**跨过面包板中间的凹槽**插，否则两脚落在同一个 5 孔组里会被短路，灯永远不亮。
+
+### 必须是 PWM 引脚
+
+UNO 上丝印带 `~` 的才是 PWM 脚：**3、5、6、9、10、11**。
+插在 0、1、2、4、7、8、12、13 上，`analogWrite()` 只能给出高/低两档，灯只会常亮或闪。
+
+默认用 D9；若改用别的脚，只改一行 `const uint8_t LED_PIN = 9;`。
+
+> 注意：`Combined/Combined.ino` 里 TM1637 数码管占用了 D9（DIO）和 D10（CLK），
+> 如果以后要把呼吸灯合并进那份代码，请换到 3、5、6、11 号脚。
+
+### 参数
+
+| 常量 | 默认 | 作用 |
+| --- | --- | --- |
+| `LED_PIN` | 9 | PWM 引脚号 |
+| `PERIOD_MS` | 3000 | 一次完整呼吸（变亮 + 变暗）的时长；2000 更急促，5000 更舒缓 |
+| `STEP_MS` | 4 | 亮度刷新间隔，越小越顺滑 |
+
+亮度范围也能限制，例如只用到 15%~100%（暗的那头不至于全黑）：
+
+```cpp
+uint8_t v = breathValue(phaseMs, PERIOD_MS);
+analogWrite(LED_PIN, map(v, 0, 255, 38, 255));
+```
+
+### 实现要点
+
+- 亮度由 `breathValue(t, period)` 计算：`0.5 - 0.5 * cos(2πt/T)`，正好在 0 和 255 两端导数为 0，所以不会有生硬的拐点。
+- 用 `millis()` 推进计时，**不用 `delay()`**，`loop()` 里还能同时干别的事（比如读传感器）；`dt` 用真实经过时间累加，不会越跑越慢。
+- 如果想要最直白的写法，代码末尾的注释给了等价的 `for + delay()` 版本，效果一样。
+
+### 灯不亮怎么办
+
+先上传 `LedTest/LedTest.ino`，它会逐个点亮 2~13 号脚并在串口打印脚号——灯在哪一行亮，线就插在哪个脚。
+完整排查顺序见 [docs/breathing-led-troubleshooting.md](docs/breathing-led-troubleshooting.md)。
+
+![LED 极性与最小验证电路](images/led-polarity-and-test.png)
+
+## LedTest：LED 引脚扫描自检
+
+灯不亮时最费时间的就是「到底是脚号错、极性反，还是线没通」。这个 sketch 把 2~13 号脚逐个 HIGH 1 秒、LOW 1 秒，
+串口同步打印脚号，用 24 秒就能确定线实际插在哪个脚。
+
+| 现象 | 结论 |
+| --- | --- |
+| 某个脚号 HIGH 时亮 | 线就在这个脚，改 `LED_PIN` 即可 |
+| 某个脚号 LOW 时反而亮 | LED 接反了，转 180° 重插 |
+| 全程不亮但板载 L 灯在闪 | 程序没问题，故障在 LED 支路，按排查文档走 |
+
+上传后打开串口监视器，波特率 **9600**。
 
 ## 许可
 
